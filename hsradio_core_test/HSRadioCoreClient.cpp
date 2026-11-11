@@ -23,12 +23,16 @@ QHash<int, QString> makeMessageNames()
     ADD_MSG(requireFactoryReset);
     ADD_MSG(requireState);
     ADD_MSG(requireConfig);
+    ADD_MSG(requirePlay);
+    ADD_MSG(requireStop);
     ADD_MSG(requireSetBand);
     ADD_MSG(requireSetFreq);
     ADD_MSG(requireTuneUp);
     ADD_MSG(requireTuneDown);
     ADD_MSG(requireSetMute);
     ADD_MSG(requireRefreshSignal);
+    ADD_MSG(requireStepRepeatStart);
+    ADD_MSG(requireStepRepeatStop);
     ADD_MSG(requireSeek);
     ADD_MSG(requireStopSeek);
     ADD_MSG(requireStationList);
@@ -53,6 +57,7 @@ QHash<int, QString> makeMessageNames()
     ADD_MSG(updateFavorites);
     ADD_MSG(updateConfig);
     ADD_MSG(updateIsFavorite);
+    ADD_MSG(updatePlayState);
     ADD_MSG(updateSeekStarted);
     ADD_MSG(updateSeekProgress);
     ADD_MSG(updateSeekFinished);

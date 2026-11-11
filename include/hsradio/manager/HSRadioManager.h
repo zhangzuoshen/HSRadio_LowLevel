@@ -56,6 +56,12 @@ public:
     RequestId setMute(bool muted);
     RequestId refreshSignal();
 
+    // 长按连续步进：按下启动、松开停止。按上一条 Tune 的完成驱动下一步，
+    // 队列里始终至多一条待执行调谐，松手后不再新增命令（已完成的那条不可取消）。
+    RequestId startStepRepeat(bool upward, int intervalMs = 150);
+    void      stopStepRepeat();
+    bool      isStepRepeating() const;
+
     // —— 电台列表（同步，纯数据）——
     QVector<Station> stations(Band band) const;
     Result addStation(const Station &station);
@@ -90,6 +96,8 @@ signals:
 private:
     void connectScheduler();
     void enqueueReadState();
+    // 连续步进走一步：复用 stepUp/stepDown，记录本次调谐 id 用于背压。
+    RequestId runOneStep();
     // 把磁盘记忆频率对齐到当前配置的频段：越界时回退到该频段 defaultKHz。
     // 只读判断，不写 store；是否落盘由调用方决定。
     int normalizedFrequency(Band band, int storedKHz) const;
@@ -126,6 +134,13 @@ private:
     QSet<RequestId> m_restoreIds;
     RequestId m_restoreId = 0;
     ErrorCode m_restoreCode = ErrorCode::None;
+
+    // 连续步进状态：singleShot 定时器 + 完成驱动，避免无界队列积压。
+    QTimer   *m_stepRepeatTimer = nullptr;
+    bool      m_stepRepeatActive = false;
+    bool      m_stepRepeatUpward = true;
+    int       m_stepRepeatIntervalMs = 150;
+    RequestId m_stepRepeatPendingId = 0;
 };
 
 } // namespace HSRadio

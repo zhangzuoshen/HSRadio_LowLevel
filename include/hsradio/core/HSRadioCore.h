@@ -51,6 +51,11 @@ private:
     void sendResult(quint64 reqId, int msg, const HSRadio::Result &r);
     void sendError(quint64 reqId, int msg, HSRadio::ErrorCode code, const QString &text);
 
+    // play/stop 是消息层编排：Manager 只提供原语，播放决策由 HMI 发起（规则 07）。
+    void play(quint64 reqId, int msg, const QJsonObject &args);
+    void stop(quint64 reqId, int msg);
+    void publishPlayState(void);
+
     void publishState(void);
     void publishStationList(HSRadio::Band band);
     void publishFavorites(HSRadio::Band band);

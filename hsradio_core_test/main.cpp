@@ -20,6 +20,7 @@
 #include <QString>
 #include <QStringList>
 #include <QThread>
+#include <QTimer>
 
 #include <initializer_list>
 
@@ -119,6 +120,16 @@ int main(int argc, char *argv[])
     const QCommandLineOption factoryResetOption(QStringLiteral("factory-reset"), QStringLiteral("requireFactoryReset：恢复出厂。"));
     const QCommandLineOption stateOption(QStringLiteral("state"), QStringLiteral("requireState：查询当前状态。"));
     const QCommandLineOption configOption(QStringLiteral("config"), QStringLiteral("requireConfig：查询地区/频段/阈值。"));
+    const QCommandLineOption playOption(
+        QStringLiteral("play"),
+        QStringLiteral("requirePlay：进入收音音源（先调谐再解除静音）。"));
+    const QCommandLineOption stopOption(
+        QStringLiteral("stop"),
+        QStringLiteral("requireStop：退出收音音源（停搜台/连续步进并静音）。"));
+    const QCommandLineOption playBandOption(
+        QStringLiteral("play-band"),
+        QStringLiteral("play 时可选的频段：FM 或 AM。"),
+        QStringLiteral("FM|AM"));
 
     const QCommandLineOption setBandOption(QStringLiteral("set-band"), QStringLiteral("requireSetBand：FM 或 AM。"), QStringLiteral("FM|AM"));
     const QCommandLineOption setFreqOption(QStringLiteral("set-freq"), QStringLiteral("requireSetFreq：kHz（可重复）。"), QStringLiteral("kHz"));
@@ -126,6 +137,20 @@ int main(int argc, char *argv[])
     const QCommandLineOption tuneDownOption(QStringLiteral("tune-down"), QStringLiteral("requireTuneDown：步进 -1。"));
     const QCommandLineOption setMuteOption(QStringLiteral("set-mute"), QStringLiteral("requireSetMute：on 或 off。"), QStringLiteral("on|off"));
     const QCommandLineOption refreshOption(QStringLiteral("refresh"), QStringLiteral("requireRefreshSignal：刷新信号质量。"));
+    const QCommandLineOption stepRepeatUpOption(
+        QStringLiteral("step-repeat-up"),
+        QStringLiteral("requireStepRepeatStart：向上连续步进（按下）。"));
+    const QCommandLineOption stepRepeatDownOption(
+        QStringLiteral("step-repeat-down"),
+        QStringLiteral("requireStepRepeatStart：向下连续步进（按下）。"));
+    const QCommandLineOption stepRepeatIntervalOption(
+        QStringLiteral("step-repeat-interval"),
+        QStringLiteral("连续步进间隔，毫秒（默认 150）。"),
+        QStringLiteral("ms"), QStringLiteral("150"));
+    const QCommandLineOption stepRepeatStopAfterOption(
+        QStringLiteral("step-repeat-stop-after"),
+        QStringLiteral("N ms 后发 requireStepRepeatStop 模拟松手（默认 1000）。"),
+        QStringLiteral("ms"), QStringLiteral("1000"));
     const QCommandLineOption seekOption(QStringLiteral("seek"), QStringLiteral("requireSeek：发起搜台。"));
     const QCommandLineOption seekDownOption(QStringLiteral("seek-down"), QStringLiteral("向下搜台（默认向上）。"));
     const QCommandLineOption seekModeOption(QStringLiteral("seek-mode"), QStringLiteral("full=全频段，next=下一个台（默认 full）。"), QStringLiteral("full|next"), QStringLiteral("full"));
@@ -149,12 +174,19 @@ int main(int argc, char *argv[])
     parser.addOption(factoryResetOption);
     parser.addOption(stateOption);
     parser.addOption(configOption);
+    parser.addOption(playOption);
+    parser.addOption(stopOption);
+    parser.addOption(playBandOption);
     parser.addOption(setBandOption);
     parser.addOption(setFreqOption);
     parser.addOption(tuneUpOption);
     parser.addOption(tuneDownOption);
     parser.addOption(setMuteOption);
     parser.addOption(refreshOption);
+    parser.addOption(stepRepeatUpOption);
+    parser.addOption(stepRepeatDownOption);
+    parser.addOption(stepRepeatIntervalOption);
+    parser.addOption(stepRepeatStopAfterOption);
     parser.addOption(seekOption);
     parser.addOption(seekDownOption);
     parser.addOption(seekModeOption);
@@ -201,6 +233,16 @@ int main(int argc, char *argv[])
     if (parser.isSet(factoryResetOption)) request(HSRadioMsg::requireFactoryReset);
     if (parser.isSet(stateOption)) request(HSRadioMsg::requireState);
     if (parser.isSet(configOption)) request(HSRadioMsg::requireConfig);
+    if (parser.isSet(playOption)) {
+        if (parser.isSet(playBandOption))
+            request(HSRadioMsg::requirePlay,
+                    makeArgs({{QStringLiteral("band"),
+                               parser.value(playBandOption).trimmed().toUpper()}}));
+        else
+            request(HSRadioMsg::requirePlay);
+    }
+    if (parser.isSet(stopOption))
+        request(HSRadioMsg::requireStop);
 
     if (parser.isSet(setBandOption)) {
         const QString t = parser.value(setBandOption).trimmed().toUpper();
@@ -226,6 +268,20 @@ int main(int argc, char *argv[])
             invalid(QStringLiteral("--set-mute ") + t);
     }
     if (parser.isSet(refreshOption)) request(HSRadioMsg::requireRefreshSignal);
+    if (parser.isSet(stepRepeatUpOption) || parser.isSet(stepRepeatDownOption)) {
+        const bool up = parser.isSet(stepRepeatUpOption);
+        int intervalMs = 150, stopAfterMs = 1000;
+        parseIntegerOption(parser, stepRepeatIntervalOption, &intervalMs);
+        parseIntegerOption(parser, stepRepeatStopAfterOption, &stopAfterMs);
+        request(HSRadioMsg::requireStepRepeatStart,
+                makeArgs({{QStringLiteral("up"), up},
+                          {QStringLiteral("intervalMs"), intervalMs}}));
+        // 客户端只发消息；松手用定时器在后续 pumpFor 的事件循环里补发 stop。
+        const int delay = stopAfterMs > 0 ? stopAfterMs : 0;
+        QTimer::singleShot(delay, &app, [&]() {
+            client.sendRequest(HSRadioMsg::requireStepRepeatStop);
+        });
+    }
     if (parser.isSet(seekOption)) {
         const QString mode = parser.value(seekModeOption).trimmed().toLower();
         if (mode == QStringLiteral("full") || mode == QStringLiteral("next"))

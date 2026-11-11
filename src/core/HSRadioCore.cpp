@@ -161,6 +161,11 @@ public:
     // 调度器 RequestId -> 客户端 reqId；异步完成时按此回执。
     QHash<quint64, quint64> pending;
     HardwareState lastState;
+
+    // 播放状态与「用户静音意愿」分开保存：硬件静音 = !playing || userMuted。
+    // 决策由 HMI 通过 requirePlay/requireStop 发起；Manager 不持有播放状态。
+    bool playing = false;
+    bool userMuted = false;
 };
 
 HSRadioCore::HSRadioCore(QObject *parent)
@@ -239,6 +244,7 @@ void HSRadioCore::onSchedulerReady(ErrorCode code)
 
     send(updateReady, QJsonObject{{"module", QStringLiteral("HSRadioCore")}, {"ok", true}});
     publishState();
+    publishPlayState();
     publishStationList(Band::FM);
     publishStationList(Band::AM);
     publishFavorites(Band::FM);
@@ -266,6 +272,10 @@ void HSRadioCore::connectManagerSignals(void)
         send(updateFreq, QJsonObject{{"freqKHz", f}});
     });
     connect(m, &HSRadioManager::signalInfoChanged, this, [this](const SignalInfo &info) {
+        // 退出收音音源（stop）后不再向客户端广播信号质量；
+        // 用户手动静音时 playing 仍为 true，HMI 的信号条/立体声指示照常刷新。
+        if (!p_->playing)
+            return;
         send(updateSignal, signalToJson(info));
     });
     connect(m, &HSRadioManager::stationsChanged, this, [this](Band b) {
@@ -306,6 +316,10 @@ void HSRadioCore::connectManagerSignals(void)
         });
     });
     connect(m, &HSRadioManager::operationFinished, this, [this](quint64 id, ErrorCode code) {
+        // 只回有客户端 reqId 映射的命令；连续步进的后续步进、内部 ReadState
+        // 等没有映射，不向客户端发孤儿回执（长按时会刷屏）。
+        if (!p_->pending.contains(id))
+            return;
         const quint64 reqId = p_->pending.take(id);
         send(updateOperationFinished, QJsonObject{
             {"reqId", jsonId(reqId)},
@@ -382,6 +396,12 @@ void HSRadioCore::dispatch(int msg, const QJsonValue &value)
         publishConfig();
         sendResult(reqId, msg, Result::success());
         break;
+    case requirePlay:
+        play(reqId, msg, args);
+        break;
+    case requireStop:
+        stop(reqId, msg);
+        break;
 
     case requireSetBand: {
         Band band = p_->manager->currentBand();
@@ -408,12 +428,27 @@ void HSRadioCore::dispatch(int msg, const QJsonValue &value)
     case requireTuneDown:
         accept(reqId, msg, p_->manager->stepDown());
         break;
-    case requireSetMute:
-        accept(reqId, msg, p_->manager->setMute(
-                   args.value(QStringLiteral("mute")).toBool(false)));
+    case requireSetMute: {
+        // 这里表达的是「用户静音意愿」，不代表退出收音音源；
+        // 与 playing 分开保存，避免 play/stop 互相覆盖。
+        p_->userMuted = args.value(QStringLiteral("mute")).toBool(false);
+        const bool hardwareMuted = !p_->playing || p_->userMuted;
+        accept(reqId, msg, p_->manager->setMute(hardwareMuted));
+        publishPlayState();
         break;
+    }
     case requireRefreshSignal:
         accept(reqId, msg, p_->manager->refreshSignal());
+        break;
+    case requireStepRepeatStart: {
+        const bool up = args.value(QStringLiteral("up")).toBool(true);
+        const int intervalMs = args.value(QStringLiteral("intervalMs")).toInt(150);
+        accept(reqId, msg, p_->manager->startStepRepeat(up, intervalMs));
+        break;
+    }
+    case requireStepRepeatStop:
+        p_->manager->stopStepRepeat();
+        sendResult(reqId, msg, Result::success());
         break;
 
     case requireSeek: {
@@ -579,6 +614,72 @@ void HSRadioCore::sendError(quint64 reqId, int msg, ErrorCode code, const QStrin
     });
 }
 
+void HSRadioCore::play(quint64 reqId, int msg, const QJsonObject &args)
+{
+    // 幂等：重复 play 不再下发调谐，避免打断当前收听（对齐参考实现的 isrequiretoSwitch）。
+    if (p_->playing) {
+        publishPlayState();
+        sendResult(reqId, msg, Result::success());
+        return;
+    }
+
+    HSRadioManager *m = p_->manager.get();
+    if (m->isSearching())
+        m->stopSeek();
+
+    Band requested = m->currentBand();
+    const bool hasBand = args.contains(QStringLiteral("band"));
+    if (hasBand && !parseBand(args.value(QStringLiteral("band")), &requested)) {
+        sendError(reqId, msg, ErrorCode::InvalidParameter, QStringLiteral("invalid band"));
+        return;
+    }
+
+    // 先调谐再解除静音：调度器 FIFO 串行，setMute 排在调谐命令之后执行，
+    // 避免放出上电/旧频点的杂音。开机强制静音是既定约定（规则 07）。
+    if (hasBand && requested != m->currentBand())
+        m->setBand(requested);
+    else
+        m->restoreLastState();
+
+    p_->playing = true;
+    m->setMute(p_->userMuted);   // playing 时硬件静音只取决于用户静音意愿
+    publishPlayState();
+    sendResult(reqId, msg, Result::success());
+    HSRADIO_LOG_INFO(hsradioCore).noquote()
+        << "play: tune queued before unmute; userMuted=" << p_->userMuted;
+}
+
+void HSRadioCore::stop(quint64 reqId, int msg)
+{
+    if (!p_->playing) {
+        publishPlayState();
+        sendResult(reqId, msg, Result::success());
+        return;
+    }
+
+    HSRadioManager *m = p_->manager.get();
+    m->stopStepRepeat();
+    if (m->isSearching())
+        m->stopSeek();
+    p_->playing = false;
+    // 不清除 userMuted：下次 play 仍保留用户的手动静音意愿。
+    m->setMute(true);
+    publishPlayState();
+    sendResult(reqId, msg, Result::success());
+    HSRADIO_LOG_INFO(hsradioCore).noquote()
+        << "stop: step repeat/seek stopped, hardware muted";
+}
+
+void HSRadioCore::publishPlayState(void)
+{
+    const bool hardwareMuted = !p_->playing || p_->userMuted;
+    send(updatePlayState, QJsonObject{
+        {"playing", p_->playing},
+        {"userMuted", p_->userMuted},
+        {"hardwareMuted", hardwareMuted},
+    });
+}
+
 void HSRadioCore::publishState(void)
 {
     HSRadioManager *m = p_->manager.get();
@@ -589,6 +690,10 @@ void HSRadioCore::publishState(void)
         {"initialized", m->isInitialized()},
         {"searching", m->isSearching()},
         {"hardwareTuned", m->isHardwareTuned()},
+        {"stepRepeating", m->isStepRepeating()},
+        {"playing", p_->playing},
+        {"userMuted", p_->userMuted},
+        {"hardwareMuted", !p_->playing || p_->userMuted},
     });
 }
 

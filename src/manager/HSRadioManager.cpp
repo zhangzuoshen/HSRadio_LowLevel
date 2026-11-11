@@ -85,6 +85,15 @@ Result HSRadioManager::initialize()
     m_saveTimer->setInterval(300);
     QObject::connect(m_saveTimer, &QTimer::timeout, this, [this] { flushSave(); });
 
+    // 连续步进用 singleShot 定时器：只在上一轮调谐完成后重新计时，天然背压。
+    m_stepRepeatTimer = new QTimer(this);
+    m_stepRepeatTimer->setSingleShot(true);
+    QObject::connect(m_stepRepeatTimer, &QTimer::timeout, this, [this] {
+        if (!m_stepRepeatActive || m_stepRepeatPendingId)
+            return;   // 上一条还没完成，跳过本次（不累积命令）
+        runOneStep();
+    });
+
     // 开机不主动广播硬件状态：驱动 read-back 不返回频率，后端自报的 87000
     // 只是缓存默认值，广播出去会与记忆频点冲突。开机强制静音是既定约定，
     // 第一次真实操作（setBand / setFrequency / setMute / restore）会读回并广播。
@@ -170,6 +179,15 @@ void HSRadioManager::connectScheduler()
                              emit restoreFinished(done, finalCode, m_currentBand,
                                                   m_currentFrequencyKHz);
                          }
+
+                         // 连续步进：上一条调谐完成后才安排下一步，避免队列堆积。
+                         if (m_stepRepeatActive && id == m_stepRepeatPendingId) {
+                             m_stepRepeatPendingId = 0;
+                             if (code == ErrorCode::None && !m_searching && m_stepRepeatTimer)
+                                 m_stepRepeatTimer->start(m_stepRepeatIntervalMs);
+                             else
+                                 stopStepRepeat();   // 失败或已进入搜台，立即停止
+                         }
                      });
 
     QObject::connect(m_scheduler, &HSRadioOperationScheduler::stateRead,
@@ -243,6 +261,7 @@ void HSRadioManager::shutdown()
 {
     if (m_refreshTimer)
         m_refreshTimer->stop();
+    stopStepRepeat();   // 停定时器，避免退出后还有后续步进
     flushSave();   // 退出前强制落盘；返回值在 flushSave() 内统一处理并告警
 }
 
@@ -295,6 +314,7 @@ Result HSRadioManager::factoryReset()
     if (!m_store || !m_repository)
         return Result::failure(ErrorCode::InvalidParameter,
                                QStringLiteral("存储层未注入"));
+    stopStepRepeat();   // 频率已回默认，停止旧的连续步进
     m_store->resetToDefault();
     m_repository->resetToDefault();
     m_currentBand = m_store->currentBand();
@@ -395,10 +415,49 @@ RequestId HSRadioManager::stepDown()
     return setFrequency(prev);
 }
 
+RequestId HSRadioManager::startStepRepeat(bool upward, int intervalMs)
+{
+    if (!m_scheduler || !m_repository || m_searching || !m_stepRepeatTimer)
+        return 0;
+    stopStepRepeat();   // 重置上一轮状态
+    m_stepRepeatActive = true;
+    m_stepRepeatUpward = upward;
+    m_stepRepeatIntervalMs = qBound(50, intervalMs, 1000);
+    HSRADIO_LOG_INFO(hsradioManager).noquote()
+        << "startStepRepeat upward=" << upward
+        << "interval=" << m_stepRepeatIntervalMs << "ms";
+    return runOneStep();
+}
+
+void HSRadioManager::stopStepRepeat()
+{
+    if (m_stepRepeatTimer)
+        m_stepRepeatTimer->stop();
+    if (m_stepRepeatActive)
+        HSRADIO_LOG_INFO(hsradioManager).noquote() << "stopStepRepeat";
+    m_stepRepeatActive = false;
+    m_stepRepeatPendingId = 0;
+}
+
+bool HSRadioManager::isStepRepeating() const
+{
+    return m_stepRepeatActive;
+}
+
+RequestId HSRadioManager::runOneStep()
+{
+    const RequestId id = m_stepRepeatUpward ? stepUp() : stepDown();
+    m_stepRepeatPendingId = id;
+    if (!id)
+        stopStepRepeat();   // 调度器未就绪：不再重试
+    return id;
+}
+
 RequestId HSRadioManager::startSeek(bool upward, SeekMode mode)
 {
     if (!m_scheduler || !m_store || !m_repository)
         return 0;
+    stopStepRepeat();   // 搜台与连续步进互斥
     HSRADIO_LOG_INFO(hsradioManager).noquote() << "startSeek mode=" << (mode == SeekMode::FullBand ? "full" : "next")
                                      << "upward=" << upward;
     const Band band = m_currentBand;

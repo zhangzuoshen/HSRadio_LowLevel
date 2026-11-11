@@ -24,6 +24,8 @@ enum Request : int {
     requireFactoryReset     = 0x1003, // 恢复出厂（同步）
     requireState            = 0x1004, // 查询当前状态（同步）
     requireConfig           = 0x1005, // 查询地区/频段/阈值（同步）
+    requirePlay             = 0x1006, // {"band":"FM|AM"} 可选：进入收音音源（编排，提交后回 Result）
+    requireStop             = 0x1007, // 退出收音音源（编排，提交后回 Result）
 
     requireSetBand          = 0x1010, // {"band":"FM|AM"}，异步
     requireSetFreq          = 0x1011, // {"freqKHz":94900}，异步
@@ -31,6 +33,8 @@ enum Request : int {
     requireTuneDown         = 0x1013, // 步进 -1（异步）
     requireSetMute          = 0x1014, // {"mute":true|false}，异步
     requireRefreshSignal    = 0x1015, // 刷新信号质量（异步）
+    requireStepRepeatStart  = 0x1016, // {"up":true,"intervalMs":150}，按下开始连续步进（异步）
+    requireStepRepeatStop   = 0x1017, // 松开停止连续步进（同步）
 
     requireSeek             = 0x1020, // {"up":true,"mode":"full|next"}，异步
     requireStopSeek         = 0x1021, // 取消搜台（异步）
@@ -53,7 +57,7 @@ enum Update : int {
     updateAccepted          = 0x1101, // {"reqId","requestId","msg"}：异步请求已入队
     updateResult            = 0x1102, // {"reqId","msg","ok","code","message"}：同步接口结果
     updateError             = 0x1103, // {"reqId","msg","code","message"}
-    updateState             = 0x1110, // {"band","freqKHz","muted","initialized","searching","hardwareTuned"}
+    updateState             = 0x1110, // {"band","freqKHz","muted","initialized","searching","hardwareTuned","stepRepeating","playing","userMuted","hardwareMuted"}
     updateBand              = 0x1111, // {"band"}
     updateFreq              = 0x1112, // {"freqKHz"}
     updateSignal            = 0x1113, // {"rssi","usn",...}：只带有效字段
@@ -61,6 +65,7 @@ enum Update : int {
     updateFavorites         = 0x1115, // {"band","favorites":[...]}
     updateConfig            = 0x1116, // {"region","bands":{...},"seek":{...}}
     updateIsFavorite        = 0x1117, // {"reqId","id","favorite"}
+    updatePlayState         = 0x1118, // {"playing","userMuted","hardwareMuted"}
 
     updateSeekStarted       = 0x1120, // {"reqId","requestId","upward"}
     updateSeekProgress      = 0x1121, // {"requestId","freqKHz"}

@@ -206,6 +206,22 @@ int main(int argc, char *argv[])
     const QCommandLineOption managerStepDownOption(
         QStringLiteral("step-down"),
         QStringLiteral("manager.stepDown()。"));
+    const QCommandLineOption managerStepRepeatUpOption(
+        QStringLiteral("step-repeat-up"),
+        QStringLiteral("长按模拟：manager.startStepRepeat(true)，到 --step-repeat-stop-after 后停止。"));
+    const QCommandLineOption managerStepRepeatDownOption(
+        QStringLiteral("step-repeat-down"),
+        QStringLiteral("长按模拟：manager.startStepRepeat(false)，到 --step-repeat-stop-after 后停止。"));
+    const QCommandLineOption managerStepRepeatIntervalOption(
+        QStringLiteral("step-repeat-interval"),
+        QStringLiteral("连续步进间隔，毫秒（默认 150）。"),
+        QStringLiteral("ms"),
+        QStringLiteral("150"));
+    const QCommandLineOption managerStepRepeatStopAfterOption(
+        QStringLiteral("step-repeat-stop-after"),
+        QStringLiteral("N ms 后调用 stopStepRepeat() 模拟松手（默认 1000）。"),
+        QStringLiteral("ms"),
+        QStringLiteral("1000"));
     const QCommandLineOption managerSetMuteOption(
         QStringLiteral("set-mute"),
         QStringLiteral("manager.setMute：on 或 off。"),
@@ -278,6 +294,10 @@ int main(int argc, char *argv[])
     parser.addOption(managerSetFrequencyOption);
     parser.addOption(managerStepUpOption);
     parser.addOption(managerStepDownOption);
+    parser.addOption(managerStepRepeatUpOption);
+    parser.addOption(managerStepRepeatDownOption);
+    parser.addOption(managerStepRepeatIntervalOption);
+    parser.addOption(managerStepRepeatStopAfterOption);
     parser.addOption(managerSetMuteOption);
     parser.addOption(managerRefreshOption);
     parser.addOption(managerSeekOption);
@@ -479,6 +499,41 @@ int main(int argc, char *argv[])
                 runAtom(&probe, manager.stepUp(), QStringLiteral("manager.stepUp()"), &anyFailed);
             if (parser.isSet(managerStepDownOption))
                 runAtom(&probe, manager.stepDown(), QStringLiteral("manager.stepDown()"), &anyFailed);
+            if (parser.isSet(managerStepRepeatUpOption) || parser.isSet(managerStepRepeatDownOption)) {
+                const bool up = parser.isSet(managerStepRepeatUpOption);
+                int intervalMs = 150;
+                int stopAfterMs = 1000;
+                parseIntegerOption(parser, managerStepRepeatIntervalOption, &intervalMs);
+                parseIntegerOption(parser, managerStepRepeatStopAfterOption, &stopAfterMs);
+                const RequestId id = manager.startStepRepeat(up, intervalMs);
+                if (id == 0) {
+                    HSRADIO_LOG_CRITICAL(hsradioManagerTest).noquote()
+                        << "[FAIL] manager.startStepRepeat() | scheduler not ready";
+                    anyFailed = true;
+                } else {
+                    HSRADIO_LOG_INFO(hsradioManagerTest).noquote()
+                        << QStringLiteral("[PASS] manager.startStepRepeat(%1, %2 ms) id=%3")
+                               .arg(up ? QStringLiteral("up") : QStringLiteral("down"))
+                               .arg(intervalMs).arg(id);
+                    bool stopped = false;
+                    QTimer::singleShot(qMax(0, stopAfterMs), &app, [&](){
+                        HSRADIO_LOG_INFO(hsradioManagerTest).noquote()
+                            << "[MGR][STEP] stopStepRepeat() requested";
+                        manager.stopStepRepeat();
+                        stopped = true;
+                    });
+                    if (!waitUntil([&]{ return stopped; }, qMax(0, stopAfterMs) + 5000)) {
+                        HSRADIO_LOG_CRITICAL(hsradioManagerTest).noquote()
+                            << "[FAIL] manager.stopStepRepeat() | timed out";
+                        anyFailed = true;
+                    }
+                    HSRADIO_LOG_INFO(hsradioManagerTest).noquote()
+                        << QStringLiteral("[MGR][STEP] summary: repeating=%1 freq=%2 kHz")
+                               .arg(manager.isStepRepeating() ? QStringLiteral("true")
+                                                             : QStringLiteral("false"))
+                               .arg(manager.currentFrequencyKHz());
+                }
+            }
             if (parser.isSet(managerSetMuteOption)) {
                 const QString t = parser.value(managerSetMuteOption).trimmed().toLower();
                 if (t == QStringLiteral("on") || t == QStringLiteral("off")) {
