@@ -229,6 +229,10 @@ int main(int argc, char *argv[])
     const QCommandLineOption managerRefreshOption(
         QStringLiteral("refresh"),
         QStringLiteral("manager.refreshSignal()。"));
+    const QCommandLineOption managerSignalRefreshOption(
+        QStringLiteral("signal-refresh"),
+        QStringLiteral("manager.setSignalRefreshEnabled：on/off 控制 800ms 信号轮询。"),
+        QStringLiteral("on|off"));
     const QCommandLineOption managerSeekOption(
         QStringLiteral("seek"),
         QStringLiteral("manager.startSeek()：用配置里的频段范围与阈值扫描。"));
@@ -300,6 +304,7 @@ int main(int argc, char *argv[])
     parser.addOption(managerStepRepeatStopAfterOption);
     parser.addOption(managerSetMuteOption);
     parser.addOption(managerRefreshOption);
+    parser.addOption(managerSignalRefreshOption);
     parser.addOption(managerSeekOption);
     parser.addOption(managerSeekDownOption);
     parser.addOption(managerSeekModeOption);
@@ -499,6 +504,21 @@ int main(int argc, char *argv[])
                 runAtom(&probe, manager.stepUp(), QStringLiteral("manager.stepUp()"), &anyFailed);
             if (parser.isSet(managerStepDownOption))
                 runAtom(&probe, manager.stepDown(), QStringLiteral("manager.stepDown()"), &anyFailed);
+            if (parser.isSet(managerSignalRefreshOption)) {
+                const QString t = parser.value(managerSignalRefreshOption).trimmed().toLower();
+                if (t == QStringLiteral("on") || t == QStringLiteral("off")) {
+                    const bool enabled = t == QStringLiteral("on");
+                    manager.setSignalRefreshEnabled(enabled);
+                    HSRADIO_LOG_INFO(hsradioManagerTest).noquote()
+                        << QStringLiteral("[PASS] manager.setSignalRefreshEnabled(%1) enabled=%2")
+                               .arg(enabled ? QStringLiteral("true") : QStringLiteral("false"))
+                               .arg(manager.isSignalRefreshEnabled() ? QStringLiteral("true")
+                                                                    : QStringLiteral("false"));
+                } else {
+                    HSRADIO_LOG_CRITICAL(hsradioManagerTest) << "Invalid --signal-refresh:" << t;
+                    anyFailed = true;
+                }
+            }
             if (parser.isSet(managerStepRepeatUpOption) || parser.isSet(managerStepRepeatDownOption)) {
                 const bool up = parser.isSet(managerStepRepeatUpOption);
                 int intervalMs = 150;

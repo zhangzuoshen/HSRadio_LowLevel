@@ -77,7 +77,9 @@ Result HSRadioManager::initialize()
         if (m_hardwareTuned && !m_searching && m_scheduler)
             m_scheduler->submitReadSignal();
     });
-    m_refreshTimer->start();
+    // 开关由上层（Core 按音源状态）控制；默认开启，保持 Manager 独立使用时的行为。
+    if (m_signalRefreshEnabled)
+        m_refreshTimer->start();
 
     // 300ms 防抖落盘：多次写操作合并成一次；shutdown() 会强制 flush。
     m_saveTimer = new QTimer(this);
@@ -498,6 +500,26 @@ RequestId HSRadioManager::refreshSignal()
     if (!m_scheduler)
         return 0;
     return m_scheduler->submitReadSignal();
+}
+
+void HSRadioManager::setSignalRefreshEnabled(bool enabled)
+{
+    if (m_signalRefreshEnabled == enabled)
+        return;   // 幂等：重复设置不重启定时器计时
+    m_signalRefreshEnabled = enabled;
+    if (m_refreshTimer) {
+        if (enabled)
+            m_refreshTimer->start();
+        else
+            m_refreshTimer->stop();
+    }
+    HSRADIO_LOG_INFO(hsradioManager).noquote()
+        << "signal refresh" << (enabled ? "enabled" : "disabled");
+}
+
+bool HSRadioManager::isSignalRefreshEnabled() const
+{
+    return m_signalRefreshEnabled;
 }
 
 QVector<Station> HSRadioManager::stations(Band band) const

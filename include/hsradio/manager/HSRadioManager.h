@@ -56,6 +56,11 @@ public:
     RequestId setMute(bool muted);
     RequestId refreshSignal();
 
+    // 中性开关：只控制 800ms 信号轮询，不含播放/静音语义。
+    // 由上层按音源状态调用；用户手动静音（仍在播放）不应关闭。
+    void setSignalRefreshEnabled(bool enabled);
+    bool isSignalRefreshEnabled() const;
+
     // 长按连续步进：按下启动、松开停止。按上一条 Tune 的完成驱动下一步，
     // 队列里始终至多一条待执行调谐，松手后不再新增命令（已完成的那条不可取消）。
     RequestId startStepRepeat(bool upward, int intervalMs = 150);
@@ -122,6 +127,8 @@ private:
     SeekMode  m_currentSeekMode = SeekMode::FullBand;
     quint64   m_lastSeekId = 0;
     QTimer   *m_refreshTimer = nullptr;
+    // 800ms 信号轮询开关；默认开启，由上层按音源状态关闭（与静音状态无关）。
+    bool      m_signalRefreshEnabled = true;
     // 300ms 防抖落盘；dirty 标记让真正的 save 只在 flushSave() 里执行一次。
     QTimer   *m_saveTimer = nullptr;
     bool      m_stateDirty = false;

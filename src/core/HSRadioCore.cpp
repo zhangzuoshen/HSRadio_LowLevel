@@ -242,6 +242,9 @@ void HSRadioCore::onSchedulerReady(ErrorCode code)
         return;
     }
 
+    // 开机未进入收音音源：停掉 800ms 轮询；HMI 发 requirePlay 后再恢复。
+    p_->manager->setSignalRefreshEnabled(p_->playing);
+
     send(updateReady, QJsonObject{{"module", QStringLiteral("HSRadioCore")}, {"ok", true}});
     publishState();
     publishPlayState();
@@ -642,6 +645,7 @@ void HSRadioCore::play(quint64 reqId, int msg, const QJsonObject &args)
         m->restoreLastState();
 
     p_->playing = true;
+    m->setSignalRefreshEnabled(true);   // 进入音源后恢复 800ms 信号轮询
     m->setMute(p_->userMuted);   // playing 时硬件静音只取决于用户静音意愿
     publishPlayState();
     sendResult(reqId, msg, Result::success());
@@ -662,6 +666,7 @@ void HSRadioCore::stop(quint64 reqId, int msg)
     if (m->isSearching())
         m->stopSeek();
     p_->playing = false;
+    m->setSignalRefreshEnabled(false);   // 退出音源后不再做周期性 ALSA 读
     // 不清除 userMuted：下次 play 仍保留用户的手动静音意愿。
     m->setMute(true);
     publishPlayState();
@@ -694,6 +699,7 @@ void HSRadioCore::publishState(void)
         {"playing", p_->playing},
         {"userMuted", p_->userMuted},
         {"hardwareMuted", !p_->playing || p_->userMuted},
+        {"signalRefreshEnabled", m->isSignalRefreshEnabled()},
     });
 }
 
