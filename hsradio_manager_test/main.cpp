@@ -68,6 +68,44 @@ QString errorCodeName(ErrorCode code)
     return QStringLiteral("UnknownError");
 }
 
+// --mock-failure 用的错误码反解析。
+ErrorCode errorCodeFromName(const QString &name, bool *ok)
+{
+    *ok = true;
+    if (name == QStringLiteral("None")) return ErrorCode::None;
+    if (name == QStringLiteral("InvalidParameter")) return ErrorCode::InvalidParameter;
+    if (name == QStringLiteral("HardwareNotReady")) return ErrorCode::HardwareNotReady;
+    if (name == QStringLiteral("AlsaOpenFailed")) return ErrorCode::AlsaOpenFailed;
+    if (name == QStringLiteral("AlsaControlNotFound")) return ErrorCode::AlsaControlNotFound;
+    if (name == QStringLiteral("AlsaControlTypeUnsupported")) return ErrorCode::AlsaControlTypeUnsupported;
+    if (name == QStringLiteral("AlsaReadFailed")) return ErrorCode::AlsaReadFailed;
+    if (name == QStringLiteral("AlsaWriteFailed")) return ErrorCode::AlsaWriteFailed;
+    if (name == QStringLiteral("HardwareOperationFailed")) return ErrorCode::HardwareOperationFailed;
+    *ok = false;
+    return ErrorCode::None;
+}
+
+// --mock-station "<freqKHz>[:rssi:usn:wam:offset:modulation:stereo]"，
+// 省略项给满足内置阈值的默认值；所有 hasXxx 置 true 才能被判为有效台。
+bool parseMockStation(const QString &spec, int *freq, SignalInfo *info)
+{
+    const QStringList parts = spec.split(QLatin1Char(':'));
+    bool ok = false;
+    *freq = parts.value(0).trimmed().toInt(&ok);
+    if (!ok || *freq <= 0)
+        return false;
+    *info = SignalInfo();
+    info->rssi = parts.value(1, QStringLiteral("50")).toInt();
+    info->usn = parts.value(2, QStringLiteral("10")).toInt();
+    info->wam = parts.value(3, QStringLiteral("10")).toInt();
+    info->offset = parts.value(4, QStringLiteral("15")).toInt();
+    info->modulation = parts.value(5, QStringLiteral("20")).toInt();
+    info->stereo = parts.value(6, QStringLiteral("1")).toInt() != 0;
+    info->hasRssi = info->hasUsn = info->hasWam = info->hasOffset = true;
+    info->hasModulation = info->hasStereo = true;
+    return true;
+}
+
 
 bool parseIntegerOption(const QCommandLineParser &parser,
                         const QCommandLineOption &option,
@@ -305,6 +343,22 @@ int main(int argc, char *argv[])
         QStringLiteral("print-state"),
         QStringLiteral("打印存储与配置状态摘要。"));
 
+    // —— Mock 假数据（仅 no_alsa 构建有效）——
+    const QCommandLineOption mockDemoOption(
+        QStringLiteral("mock-demo"),
+        QStringLiteral("Mock 后端：预置一批落在搜台扫描点上的 FM/AM 假台。"));
+    const QCommandLineOption mockEmptyOption(
+        QStringLiteral("mock-empty"),
+        QStringLiteral("Mock 后端：清空所有预置台，用于测无台场景。"));
+    const QCommandLineOption mockStationOption(
+        QStringLiteral("mock-station"),
+        QStringLiteral("Mock 后端：预置单个假台 kHz[:rssi:usn:wam:offset:modulation:stereo]（可重复）。"),
+        QStringLiteral("spec"));
+    const QCommandLineOption mockFailureOption(
+        QStringLiteral("mock-failure"),
+        QStringLiteral("Mock 后端：注入 tune 故障错误码，None 解除。"),
+        QStringLiteral("code"));
+
     parser.addOption(managerStateFileOption);
     parser.addOption(managerConfigFileOption);
     parser.addOption(managerSetBandOption);
@@ -334,12 +388,17 @@ int main(int argc, char *argv[])
     parser.addOption(managerRestoreOption);
     parser.addOption(managerFactoryResetOption);
     parser.addOption(managerPrintStateOption);
+    parser.addOption(mockDemoOption);
+    parser.addOption(mockEmptyOption);
+    parser.addOption(mockStationOption);
+    parser.addOption(mockFailureOption);
 
     parser.process(app);
 
 
     // —— 后端由构建决定：带 ALSA 时用真实 SAF775X，否则回退 Mock ——
     std::unique_ptr<IRadioHardware> hardware;
+    MockRadioHardware *mock = nullptr;   // 仅 no_alsa 构建非空，用于注入假数据
     QString backendLabel;
 #if defined(HSRADIO_ENABLE_ALSA)
     HSRadioSAF775XConfig safConfig;   // 全部走默认值
@@ -348,11 +407,58 @@ int main(int argc, char *argv[])
     HSRADIO_LOG_INFO(hsradioManagerTest).noquote()
         << QStringLiteral("Backend: HSRadioSAF775XBackend (ALSA, defaults)");
 #else
-    hardware.reset(new MockRadioHardware);
+    auto *mockBackend = new MockRadioHardware;
+    mock = mockBackend;
+    hardware.reset(mockBackend);
     backendLabel = QStringLiteral("initialize(MockRadioHardware)");
     HSRADIO_LOG_INFO(hsradioManagerTest).noquote()
         << QStringLiteral("Backend: MockRadioHardware (ALSA build unavailable)");
 #endif
+
+    // Mock 假数据必须在 scheduler.initialize() 之前注入，否则首批读数拿不到假台。
+    bool mockArgsInvalid = false;
+    if (mock) {
+        if (parser.isSet(mockDemoOption)) {
+            mock->loadDemoScenario();   // 频点按出厂步长对齐，落在搜台扫描点上
+            HSRADIO_LOG_INFO(hsradioManagerTest).noquote()
+                << QStringLiteral("[MOCK] demo scenario: %1 stations").arg(mock->stationCount());
+        }
+        if (parser.isSet(mockEmptyOption)) {
+            mock->clearStations();
+            HSRADIO_LOG_INFO(hsradioManagerTest).noquote() << "[MOCK] stations cleared";
+        }
+        for (const QString &spec : parser.values(mockStationOption)) {
+            int freq = 0;
+            SignalInfo info;
+            if (!parseMockStation(spec, &freq, &info)) {
+                HSRADIO_LOG_CRITICAL(hsradioManagerTest) << "Invalid --mock-station:" << spec;
+                mockArgsInvalid = true;
+                continue;
+            }
+            mock->setStationSignal(freq, info);
+            HSRADIO_LOG_INFO(hsradioManagerTest).noquote()
+                << QStringLiteral("[MOCK] station %1 kHz rssi=%2 stereo=%3")
+                       .arg(freq).arg(info.rssi)
+                       .arg(info.stereo ? QStringLiteral("true") : QStringLiteral("false"));
+        }
+        if (parser.isSet(mockFailureOption)) {
+            bool ok = false;
+            const ErrorCode code = errorCodeFromName(parser.value(mockFailureOption).trimmed(), &ok);
+            if (!ok) {
+                HSRADIO_LOG_CRITICAL(hsradioManagerTest)
+                    << "Invalid --mock-failure:" << parser.value(mockFailureOption);
+                mockArgsInvalid = true;
+            } else {
+                mock->setTuneFailure(code);
+                HSRADIO_LOG_INFO(hsradioManagerTest).noquote()
+                    << QStringLiteral("[MOCK] tune failure=%1").arg(errorCodeName(code));
+            }
+        }
+    } else if (parser.isSet(mockDemoOption) || parser.isSet(mockEmptyOption)
+               || parser.isSet(mockStationOption) || parser.isSet(mockFailureOption)) {
+        HSRADIO_LOG_WARNING(hsradioManagerTest).noquote()
+            << "--mock-* ignored: backend is HSRadioSAF775XBackend (ALSA build)";
+    }
 
 
     HSRadioOperationScheduler scheduler;
@@ -398,7 +504,7 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    bool anyFailed = false;
+    bool anyFailed = mockArgsInvalid;
 
     // —— 统一经 HSRadioManager 门面执行业务接口 ——
     {
@@ -727,6 +833,15 @@ int main(int argc, char *argv[])
         }
     }
 
+
+    if (mock) {
+        HSRADIO_LOG_INFO(hsradioManagerTest).noquote()
+            << QStringLiteral("[MOCK] lastTuneMode=%1 muteCallCount=%2 stationCount=%3")
+                   .arg(mock->lastTuneMode() == IRadioHardware::TuneMode::Search
+                            ? QStringLiteral("search") : QStringLiteral("preset"))
+                   .arg(mock->muteCallCount())
+                   .arg(mock->stationCount());
+    }
 
     scheduler.shutdown();
     return anyFailed ? 1 : 0;

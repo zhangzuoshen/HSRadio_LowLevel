@@ -204,7 +204,9 @@ void HSRadioCore::onLoaded(void)
     HSRadioSAF775XConfig safConfig;   // 控件名与极性全部走驱动默认值
     hardware.reset(new HSRadioSAF775XBackend(safConfig));
 #else
-    hardware.reset(new MockRadioHardware);
+    auto *mock = new MockRadioHardware;
+    mock->loadDemoScenario();   // 仅 Mock 构建：开箱预置一批假台，方便 HMI 调试
+    hardware.reset(mock);
 #endif
 
     p_->scheduler = std::make_unique<HSRadioOperationScheduler>();
@@ -244,6 +246,30 @@ void HSRadioCore::onSchedulerReady(ErrorCode code)
 
     // 开机未进入收音音源：停掉 800ms 轮询；HMI 发 requirePlay 后再恢复。
     p_->manager->setSignalRefreshEnabled(p_->playing);
+
+#if !defined(HSRADIO_ENABLE_ALSA)
+    // Mock 构建：首次启动给 HMI 预置少量电台/收藏，避免界面列表空白。
+    // 仅在两个列表都为空时注入，不覆盖已有状态；FullBand 搜台会重建列表（预期行为）。
+    if (p_->manager->stations(Band::FM).isEmpty()
+        && p_->manager->favorites(Band::FM).isEmpty()) {
+        auto addDemo = [this](int freq, const QString &name, bool favorite) {
+            Station s;
+            s.band = Band::FM;
+            s.frequencyKHz = freq;
+            s.name = name;
+            s.source = QStringLiteral("demo");
+            if (favorite)
+                p_->manager->addFavorite(s);
+            else
+                p_->manager->addStation(s);
+        };
+        addDemo(87500, QStringLiteral("新闻广播"), false);
+        addDemo(94900, QStringLiteral("音乐台"), false);
+        addDemo(101100, QStringLiteral("交通台"), false);
+        addDemo(101100, QStringLiteral("常听"), true);
+        addDemo(105700, QStringLiteral("外语台"), true);
+    }
+#endif
 
     send(updateReady, QJsonObject{{"module", QStringLiteral("HSRadioCore")}, {"ok", true}});
     publishState();
