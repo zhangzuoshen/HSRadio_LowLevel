@@ -3,7 +3,8 @@
 // 所有操作由命令行参数点名触发，统一经 HSRadioManager 门面执行，
 // 不直接调用调度器原子命令；每一步打印 [PASS]/[FAIL] 与回读值，
 // 不做写死的断言、不自动跑用例。
-// 后端由构建决定：带 ALSA 时默认真实 SAF775X，否则回退 MockRadioHardware。
+// 后端由构建决定：带 ALSA 时默认真实 SAF775X（状态/配置在 /data/hsradio），
+// 否则回退 MockRadioHardware（状态/配置在可执行文件所在目录）。
 // 工具自身输出统一走 hsradio.managertest 日志类别。
 //
 //   ./hsradio_manager_test --help
@@ -175,6 +176,18 @@ int main(int argc, char *argv[])
     parser.addHelpOption();
     parser.addVersionOption();
 
+    // 默认路径按实际后端分支：真实 SAF775X 持久化到 /data/hsradio；
+    // Mock 只用于本机调试，放到可执行文件所在目录（build/<子目录>），
+    // 不写设备目录，也避免从源码根目录启动时污染源码树。
+    auto defaultPath = [](const QString &fileName) -> QString {
+#if defined(HSRADIO_ENABLE_ALSA)
+        return QStringLiteral("/data/hsradio/") + fileName;
+#else
+        return QCoreApplication::applicationDirPath() + QLatin1Char('/') + fileName;
+#endif
+    };
+    const QString defaultStatePath = defaultPath(QStringLiteral("radio_state.json"));
+    const QString defaultConfigPath = defaultPath(QStringLiteral("radio_config.json"));
 
     // —— 输出控制 ——
     const QCommandLineOption noProgressOption(
@@ -184,14 +197,14 @@ int main(int argc, char *argv[])
     parser.addOption(noProgressOption);
     const QCommandLineOption managerStateFileOption(
         QStringLiteral("state-file"),
-        QStringLiteral("状态文件路径（默认 /data/hsradio/radio_state.json）。"),
+        QStringLiteral("状态文件路径（真实后端默认 /data/hsradio/radio_state.json，Mock 默认程序所在目录）。"),
         QStringLiteral("path"),
-        QStringLiteral("/data/hsradio/radio_state.json"));
+        defaultStatePath);
     const QCommandLineOption managerConfigFileOption(
         QStringLiteral("config-file"),
-        QStringLiteral("配置文件路径（默认 /data/hsradio/radio_config.json）。"),
+        QStringLiteral("配置文件路径（真实后端默认 /data/hsradio/radio_config.json，Mock 默认程序所在目录）。"),
         QStringLiteral("path"),
-        QStringLiteral("/data/hsradio/radio_config.json"));
+        defaultConfigPath);
     const QCommandLineOption managerSetBandOption(
         QStringLiteral("set-band"),
         QStringLiteral("manager.setBand：FM 或 AM。"),
@@ -390,9 +403,9 @@ int main(int argc, char *argv[])
     // —— 统一经 HSRadioManager 门面执行业务接口 ——
     {
         const QString stateFile = parser.isSet(managerStateFileOption)
-            ? parser.value(managerStateFileOption) : QStringLiteral("/data/hsradio/radio_state.json");
+            ? parser.value(managerStateFileOption) : defaultStatePath;
         const QString configFile = parser.isSet(managerConfigFileOption)
-            ? parser.value(managerConfigFileOption) : QStringLiteral("/data/hsradio/radio_config.json");
+            ? parser.value(managerConfigFileOption) : defaultConfigPath;
         HSRadioStationStore store(stateFile);
         HSRadioRepository repository(configFile);
         HSRadioManager manager(&scheduler, &store, &repository);
