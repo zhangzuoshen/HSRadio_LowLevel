@@ -186,7 +186,7 @@ HSRadioCore::~HSRadioCore(void)
 
 QVector<int> HSRadioCore::listenedGroups(void)
 {
-    return {groupID()};
+    return {groupID(), Group::Setting, Group::System, Group::Diag};
 }
 
 int HSRadioCore::groupID(void)
