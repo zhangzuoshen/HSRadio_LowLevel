@@ -23,7 +23,7 @@ Window {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.margins: 16
-        text: qsTr("收音机调试界面")
+        text: qsTr("Radio Test UI")
         color: root.accent
         font.pixelSize: 22
         font.bold: true
@@ -46,7 +46,7 @@ Window {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.margins: 14
-            text: "频率: " + (Radio.freqKHz > 0 ? root.fmtFreq(Radio.freqKHz, Radio.band) : "--")
+            text: "Freq: " + (Radio.freqKHz > 0 ? root.fmtFreq(Radio.freqKHz, Radio.band) : "--")
             color: "#ffffff"
             font.pixelSize: 26
         }
@@ -57,12 +57,12 @@ Window {
             anchors.leftMargin: 14
             anchors.topMargin: 8
             text: "Core=" + (Radio.ready ? "ready" : "offline")
-                  + "   波段=" + Radio.band
-                  + "   播放=" + (Radio.playing ? "on" : "off")
-                  + "   收藏=" + (Radio.currentFavorite ? "yes" : "no")
-                  + "   静音=" + (Radio.hardwareMuted ? "on" : "off")
-                  + "   搜台=" + (Radio.searching ? ("yes @" + Radio.seekProgressKHz + " kHz") : "no")
-                  + "   连调=" + (Radio.stepRepeating ? "yes" : "no")
+                  + "   Band=" + Radio.band
+                  + "   Playing=" + (Radio.playing ? "on" : "off")
+                  + "   Favorite=" + (Radio.currentFavorite ? "yes" : "no")
+                  + "   Muted=" + (Radio.hardwareMuted ? "on" : "off")
+                  + "   Searching=" + (Radio.searching ? ("yes @" + Radio.seekProgressKHz + " kHz") : "no")
+                  + "   Stepping=" + (Radio.stepRepeating ? "yes" : "no")
             color: "#c8d0da"
             font.pixelSize: 14
         }
@@ -84,7 +84,7 @@ Window {
             anchors.left: parent.left
             anchors.leftMargin: 14
             anchors.bottomMargin: 10
-            text: "状态: " + Radio.status
+            text: "Status: " + Radio.status
             color: root.accent
             font.pixelSize: 13
         }
@@ -235,7 +235,7 @@ Window {
             anchors.left: parent.left
             anchors.leftMargin: 12
             anchors.topMargin: 4
-            text: "数字键盘输入 kHz；FM 例 94900，AM 例 621"
+            text: "Input kHz；FM e.g. 94900，AM e.g. 621"
             color: "#90a4ae"
             font.pixelSize: 12
         }
@@ -258,7 +258,7 @@ Window {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.margins: 12
-            text: "电台列表 (" + Radio.band + ")"
+            text: "Stations (" + Radio.band + ")"
             color: root.accent
             font.pixelSize: 15
         }
@@ -308,7 +308,7 @@ Window {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.margins: 12
-            text: "收藏"
+            text: "Favorites"
             color: root.accent
             font.pixelSize: 15
         }
