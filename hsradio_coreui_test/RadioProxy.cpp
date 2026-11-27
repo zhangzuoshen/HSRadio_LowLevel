@@ -147,6 +147,22 @@ void RadioProxy::setCurrentBand(const QString &band)
     // QML 的 stations/favorites getter 按 m_band 取值，切波段后需强制刷新绑定。
     emit stationsChanged();
     emit favoritesChanged();
+    refreshCurrentFavorite();
+}
+
+void RadioProxy::refreshCurrentFavorite(void)
+{
+    // 收藏列表已由 Core 按 FM/AM 全量推送，直接用本地 id 集合判断，
+    // 不再为每个频点发 requireIsFavorite，省一次 DBus 往返。
+    const bool favorite = m_freqKHz > 0
+        && (m_band == QStringLiteral("AM")
+                ? m_favoriteIdsAM
+                : m_favoriteIdsFM).contains(
+               m_band + QStringLiteral("-") + QString::number(m_freqKHz));
+    if (m_currentFavorite != favorite) {
+        m_currentFavorite = favorite;
+        emit currentFavoriteChanged();
+    }
 }
 
 QStringList RadioProxy::stationLines(const QJsonValue &arrayValue)
@@ -190,7 +206,11 @@ void RadioProxy::handleMessage(int msg, const QJsonValue &value)
         const QString band = obj.value(QStringLiteral("band")).toString(QStringLiteral("FM"));
         setCurrentBand(band);
         const int freq = obj.value(QStringLiteral("freqKHz")).toInt();
-        if (m_freqKHz != freq) { m_freqKHz = freq; emit freqKHzChanged(); }
+        if (m_freqKHz != freq) {
+            m_freqKHz = freq;
+            emit freqKHzChanged();
+            refreshCurrentFavorite();
+        }
         const bool searching = obj.value(QStringLiteral("searching")).toBool(false);
         const bool repeating = obj.value(QStringLiteral("stepRepeating")).toBool(false);
         if (m_searching != searching || m_stepRepeating != repeating) {
@@ -218,7 +238,11 @@ void RadioProxy::handleMessage(int msg, const QJsonValue &value)
     }
     case HSRadioMsg::updateFreq: {
         const int freq = obj.value(QStringLiteral("freqKHz")).toInt();
-        if (m_freqKHz != freq) { m_freqKHz = freq; emit freqKHzChanged(); }
+        if (m_freqKHz != freq) {
+            m_freqKHz = freq;
+            emit freqKHzChanged();
+            refreshCurrentFavorite();
+        }
         break;
     }
     case HSRadioMsg::updatePlayState: {
@@ -258,13 +282,33 @@ void RadioProxy::handleMessage(int msg, const QJsonValue &value)
     }
     case HSRadioMsg::updateFavorites: {
         const QString listBand = obj.value(QStringLiteral("band")).toString(m_band);
-        const QStringList lines = stationLines(obj.value(QStringLiteral("favorites")));
+        const QJsonArray favArray = obj.value(QStringLiteral("favorites")).toArray();
+        const QStringList lines = stationLines(QJsonValue(favArray));
+        QSet<QString> ids;
+        for (const QJsonValue &v : favArray)
+            ids.insert(v.toObject().value(QStringLiteral("id")).toString());
         if (listBand == QStringLiteral("AM")) {
             m_favoritesAM = lines;
+            m_favoriteIdsAM = ids;
             if (m_band == QStringLiteral("AM")) emit favoritesChanged();
         } else {
             m_favoritesFM = lines;
+            m_favoriteIdsFM = ids;
             if (m_band != QStringLiteral("AM")) emit favoritesChanged();
+        }
+        refreshCurrentFavorite();   // 收藏增删后同步当前频点的状态
+        break;
+    }
+    case HSRadioMsg::updateIsFavorite: {
+        // 只认当前频段的 id，避免旧回执把状态改错。
+        const QString id = obj.value(QStringLiteral("id")).toString();
+        const QString currentId = m_band + QStringLiteral("-") + QString::number(m_freqKHz);
+        if (id == currentId) {
+            const bool favorite = obj.value(QStringLiteral("favorite")).toBool(false);
+            if (m_currentFavorite != favorite) {
+                m_currentFavorite = favorite;
+                emit currentFavoriteChanged();
+            }
         }
         break;
     }
@@ -347,6 +391,7 @@ QStringList RadioProxy::favorites(void) const
 }
 QString RadioProxy::region(void) const { return m_region; }
 QString RadioProxy::status(void) const { return m_status; }
+bool RadioProxy::currentFavorite(void) const { return m_currentFavorite; }
 
 void RadioProxy::play(void) { sendRequest(HSRadioMsg::requirePlay); }
 void RadioProxy::stop(void) { sendRequest(HSRadioMsg::requireStop); }
@@ -414,6 +459,7 @@ void RadioProxy::removeFavorite(const QString &id)
 {
     sendRequest(HSRadioMsg::requireRemoveFavorite, QJsonObject{{QStringLiteral("id"), id}});
 }
+void RadioProxy::queryCurrentFavorite(void) { refreshCurrentFavorite(); }
 void RadioProxy::quit(void)
 {
     QCoreApplication::quit();

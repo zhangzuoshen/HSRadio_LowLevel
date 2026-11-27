@@ -59,6 +59,7 @@ Window {
             text: "Core=" + (Radio.ready ? "ready" : "offline")
                   + "   波段=" + Radio.band
                   + "   播放=" + (Radio.playing ? "on" : "off")
+                  + "   收藏=" + (Radio.currentFavorite ? "yes" : "no")
                   + "   静音=" + (Radio.hardwareMuted ? "on" : "off")
                   + "   搜台=" + (Radio.searching ? ("yes @" + Radio.seekProgressKHz + " kHz") : "no")
                   + "   连调=" + (Radio.stepRepeating ? "yes" : "no")

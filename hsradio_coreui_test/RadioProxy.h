@@ -2,6 +2,7 @@
 
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -34,6 +35,7 @@ class RadioProxy : public HSMWatcher
     Q_PROPERTY(QStringList favorites            READ favorites            NOTIFY favoritesChanged)
     Q_PROPERTY(QString     region               READ region               NOTIFY configChanged)
     Q_PROPERTY(QString     status               READ status               NOTIFY statusChanged)
+    Q_PROPERTY(bool        currentFavorite      READ currentFavorite      NOTIFY currentFavoriteChanged)
 
 public:
     explicit RadioProxy(QObject *parent = Q_NULLPTR);
@@ -68,6 +70,7 @@ public:
     QStringList favorites(void) const;
     QString     region(void) const;
     QString     status(void) const;
+    bool        currentFavorite(void) const;
 
     // —— QML 可调用的操作 ——
     Q_INVOKABLE void play(void);
@@ -91,6 +94,7 @@ public:
     Q_INVOKABLE void clearStations(const QString &band);
     Q_INVOKABLE void addFavorite(int freqKHz, const QString &name);
     Q_INVOKABLE void removeFavorite(const QString &id);
+    Q_INVOKABLE void queryCurrentFavorite(void);
     Q_INVOKABLE void quit(void);
 
 signals:
@@ -105,12 +109,14 @@ signals:
     void favoritesChanged(void);
     void configChanged(void);
     void statusChanged(void);
+    void currentFavoriteChanged(void);
 
 private:
     void sendRequest(int msg, const QJsonObject &args = QJsonObject());
     void handleMessage(int msg, const QJsonValue &value);
     void setStatus(const QString &text);
     void setCurrentBand(const QString &band);
+    void refreshCurrentFavorite(void);
     static QStringList stationLines(const QJsonValue &arrayValue);
 
     quint64 m_nextReqId = 0;
@@ -135,6 +141,10 @@ private:
     QStringList m_stationsAM;
     QStringList m_favoritesFM;
     QStringList m_favoritesAM;
+    // 收藏 id 集合（与展示文本分开保存），供本地判断当前频率是否已收藏。
+    QSet<QString> m_favoriteIdsFM;
+    QSet<QString> m_favoriteIdsAM;
     QString m_region;
     QString m_status;
+    bool m_currentFavorite = false;
 };
