@@ -129,8 +129,8 @@ Window {
             Button { text: "CancelF300";onClicked: Radio.seekCancelAfter(true, "full", 300) }
             Button { text: "Refresh";   onClicked: Radio.refreshSignal() }
 
-            Button { text: "Step +";  onPressed: Radio.startStepRepeat(true);  onReleased: Radio.stopStepRepeat() }
-            Button { text: "Step -";  onPressed: Radio.startStepRepeat(false); onReleased: Radio.stopStepRepeat() }
+            StepButton { text: "Step +";  onPressed: Radio.startStepRepeat(true);  onReleased: Radio.stopStepRepeat() }
+            StepButton { text: "Step -";  onPressed: Radio.startStepRepeat(false); onReleased: Radio.stopStepRepeat() }
             Button { text: "Restore"; onClicked: Radio.restore() }
             Button { text: "Reset";   onClicked: Radio.factoryReset() }
 
