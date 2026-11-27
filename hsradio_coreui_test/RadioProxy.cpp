@@ -5,6 +5,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLoggingCategory>
+#include <QTimer>
 
 #include "HSGroupDefs.h"
 #include "hsradio/HSRadioLogging.h"
@@ -243,15 +244,35 @@ void RadioProxy::handleMessage(int msg, const QJsonValue &value)
         if (m_region != region) { m_region = region; emit configChanged(); }
         break;
     }
-    case HSRadioMsg::updateSeekStarted:
-        setStatus(QStringLiteral("Seek started"));
+    case HSRadioMsg::updateSeekStarted: {
+        const int start = obj.value(QStringLiteral("freqKHz")).toInt(0);
+        if (m_seekProgressKHz != start) {
+            m_seekProgressKHz = start;
+            emit seekProgressChanged();
+        }
+        setStatus(QStringLiteral("Seek started at %1 kHz").arg(start));
         break;
-    case HSRadioMsg::updateSeekFinished:
+    }
+    case HSRadioMsg::updateSeekProgress: {
+        const int freq = obj.value(QStringLiteral("freqKHz")).toInt(0);
+        if (m_seekProgressKHz != freq) {
+            m_seekProgressKHz = freq;
+            emit seekProgressChanged();
+        }
+        break;
+    }
+    case HSRadioMsg::updateSeekFinished: {
+        const int freq = obj.value(QStringLiteral("freqKHz")).toInt(0);
+        if (m_seekProgressKHz != freq) {
+            m_seekProgressKHz = freq;
+            emit seekProgressChanged();
+        }
         setStatus(QStringLiteral("Seek finished: %1 kHz, found=%2")
-                      .arg(obj.value(QStringLiteral("freqKHz")).toInt())
+                      .arg(freq)
                       .arg(obj.value(QStringLiteral("found")).toBool(false)
                            ? QStringLiteral("true") : QStringLiteral("false")));
         break;
+    }
     case HSRadioMsg::updateRestoreFinished:
         setStatus(QStringLiteral("Restore finished: %1 kHz")
                       .arg(obj.value(QStringLiteral("frequencyKHz")).toInt()));
@@ -278,6 +299,7 @@ bool RadioProxy::playing(void) const { return m_playing; }
 bool RadioProxy::userMuted(void) const { return m_userMuted; }
 bool RadioProxy::hardwareMuted(void) const { return m_hardwareMuted; }
 bool RadioProxy::searching(void) const { return m_searching; }
+int RadioProxy::seekProgressKHz(void) const { return m_seekProgressKHz; }
 bool RadioProxy::stepRepeating(void) const { return m_stepRepeating; }
 bool RadioProxy::signalRefreshEnabled(void) const { return m_signalRefreshEnabled; }
 int RadioProxy::rssi(void) const { return m_rssi; }
@@ -310,6 +332,16 @@ void RadioProxy::seek(bool upward, const QString &m)
     sendRequest(HSRadioMsg::requireSeek,
                 QJsonObject{{QStringLiteral("up"), upward},
                             {QStringLiteral("mode"), m.trimmed().toLower()}});
+}
+void RadioProxy::seekCancelAfter(bool upward, const QString &m, int afterMs)
+{
+    seek(upward, m);
+    // UI 侧定时补发取消，调试 SEEK-04 取消路径；Core 侧 cancelSeek 在队列中立即生效。
+    const int delay = afterMs > 0 ? afterMs : 300;
+    QTimer::singleShot(delay, this, [this, delay]() {
+        setStatus(QStringLiteral("Cancel requested after %1 ms").arg(delay));
+        sendRequest(HSRadioMsg::requireStopSeek);
+    });
 }
 void RadioProxy::stopSeek(void) { sendRequest(HSRadioMsg::requireStopSeek); }
 void RadioProxy::startStepRepeat(bool upward)

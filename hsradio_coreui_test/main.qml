@@ -11,15 +11,19 @@ Window {
     property color panel: "#272c35"
     property color accent: "#4fc3f7"
 
-    function fmtFreq(kHz) {
-        return (kHz / 100).toFixed(2) + " MHz  (" + kHz + " kHz)"
+    // 项目口径：频率一律 kHz；FM 87500~108000 kHz → 87.5~108.0 MHz（除以 1000）。
+    // AM 531~1602 kHz 用 MHz 显示不直观（0.53~1.60），直接显示 kHz。
+    function fmtFreq(kHz, band) {
+        if (band === "AM")
+            return kHz + " kHz"
+        return (kHz / 1000).toFixed(1) + " MHz  (" + kHz + " kHz)"
     }
 
     Text {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.margins: 16
-        text: "HSRadio Core UI Test"
+        text: qsTr("收音机调试界面")
         color: root.accent
         font.pixelSize: 22
         font.bold: true
@@ -42,7 +46,7 @@ Window {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.margins: 14
-            text: "频率: " + (radio.freqKHz > 0 ? root.fmtFreq(radio.freqKHz) : "--")
+            text: "频率: " + (radio.freqKHz > 0 ? root.fmtFreq(radio.freqKHz, radio.band) : "--")
             color: "#ffffff"
             font.pixelSize: 26
         }
@@ -56,7 +60,7 @@ Window {
                   + "   波段=" + radio.band
                   + "   播放=" + (radio.playing ? "on" : "off")
                   + "   静音=" + (radio.hardwareMuted ? "on" : "off")
-                  + "   搜台=" + (radio.searching ? "yes" : "no")
+                  + "   搜台=" + (radio.searching ? ("yes @" + radio.seekProgressKHz + " kHz") : "no")
                   + "   连调=" + (radio.stepRepeating ? "yes" : "no")
             color: "#c8d0da"
             font.pixelSize: 14
@@ -93,14 +97,14 @@ Window {
         anchors.margins: 16
         anchors.topMargin: 12
         width: 380
-        height: 420
+        height: 380
         color: root.panel
         radius: 6
 
         Grid {
             anchors.fill: parent
             anchors.margins: 12
-            rows: 7
+            rows: 8
             columns: 4
             spacing: 8
 
@@ -114,10 +118,15 @@ Window {
             Button { text: "Mute";    onClicked: radio.setMute(true) }
             Button { text: "Unmute";  onClicked: radio.setMute(false) }
 
-            Button { text: "Seek +";  onClicked: radio.seek(true, "next") }
-            Button { text: "Seek -";  onClicked: radio.seek(false, "next") }
-            Button { text: "StopSeek";onClicked: radio.stopSeek() }
-            Button { text: "Refresh"; onClicked: radio.refreshSignal() }
+            Button { text: "Full +";  onClicked: radio.seek(true, "full") }
+            Button { text: "Full -";  onClicked: radio.seek(false, "full") }
+            Button { text: "Next +";  onClicked: radio.seek(true, "next") }
+            Button { text: "Next -";  onClicked: radio.seek(false, "next") }
+
+            Button { text: "Cancel";    onClicked: radio.stopSeek() }
+            Button { text: "Cancel300"; onClicked: radio.seekCancelAfter(true, "next", 300) }
+            Button { text: "CancelF300";onClicked: radio.seekCancelAfter(true, "full", 300) }
+            Button { text: "Refresh";   onClicked: radio.refreshSignal() }
 
             Button { text: "Step +";  onPressed: radio.startStepRepeat(true);  onReleased: radio.stopStepRepeat() }
             Button { text: "Step -";  onPressed: radio.startStepRepeat(false); onReleased: radio.stopStepRepeat() }
@@ -139,39 +148,93 @@ Window {
         anchors.margins: 16
         anchors.topMargin: 12
         width: 380
-        height: 76
+        height: 150
         color: root.panel
         radius: 6
 
-        TextInput {
-            id: freqInput
+        // 车机没有物理/虚拟键盘：输入框只读，内容全部由下方数字键盘写入。
+        Rectangle {
+            id: freqField
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.margins: 12
-            width: 220
-            height: 30
-            text: "94900"
-            color: "#ffffff"
-            font.pixelSize: 16
-            inputMethodHints: Qt.ImhDigitsOnly
+            width: 120
+            height: 34
+            color: "#1b2028"
+            border.color: "#546e7a"
+            border.width: 1
+            radius: 3
+
+            Text {
+                anchors.centerIn: parent
+                text: freqInput.text.length > 0 ? freqInput.text : "0"
+                color: "#ffffff"
+                font.pixelSize: 18
+            }
         }
-        Button {
+        TextInput {
+            id: freqInput
+            visible: false
+            maximumLength: 6
+            validator: RegExpValidator { regExp: /[0-9]{0,6}/ }
+            text: "94900"
+        }
+        Row {
+            id: btnInput
             anchors.top: parent.top
             anchors.right: parent.right
             anchors.margins: 12
-            text: "Set kHz"
-            onClicked: {
-                var f = parseInt(freqInput.text, 10)
-                if (!isNaN(f) && f > 0)
-                    radio.setFrequency(f)
+            spacing: 6
+            Button {
+                width: 84
+                height: 34
+                text: "Set kHz"
+                onClicked: {
+                    var f = parseInt(freqInput.text, 10)
+                    if (!isNaN(f) && f > 0)
+                        radio.setFrequency(f)
+                }
+            }
+            Button {
+                width: 38
+                height: 34
+                text: "<"
+                onClicked: freqInput.text = freqInput.text.slice(0, -1)
+            }
+            Button {
+                width: 38
+                height: 34
+                text: "Del"
+                onClicked: freqInput.text = ""
+            }
+        }
+        // 数字键盘：0-9 追加一位、< 退格、Del 清空；输入框最多 6 位。
+        Row {
+            id: keypadRow
+            anchors.top: btnInput.bottom
+            anchors.left: parent.left
+            anchors.leftMargin: 12
+            anchors.topMargin: 12
+            spacing: 6
+            Repeater {
+                model: 10
+                Button {
+                    width: 30
+                    height: 34
+                    text: model.index
+                    onClicked: {
+                        var next = freqInput.text + model.index
+                        freqInput.text = next.length > 6 ? next.slice(0, 6) : next
+                    }
+                }
             }
         }
         Text {
-            anchors.bottom: parent.bottom
+            anchors.top: keypadRow.bottom
             anchors.left: parent.left
             anchors.leftMargin: 12
-            anchors.bottomMargin: 8
-            text: "输入 kHz；FM 例 94900，AM 例 621"
+            anchors.topMargin: 4
+            text: "数字键盘输入 kHz；FM 例 94900，AM 例 621"
             color: "#90a4ae"
             font.pixelSize: 12
         }
@@ -181,9 +244,9 @@ Window {
     Rectangle {
         id: listPanel
         anchors.top: statusPanel.bottom
-        anchors.right: parent.right
-        anchors.margins: 16
-        anchors.topMargin: 12
+        anchors.left: controlPanel.right
+        anchors.bottom: parent.bottom
+        anchors.margins: 12
         width: 430
         height: 250
         color: root.panel
@@ -209,8 +272,9 @@ Window {
             delegate: Text {
                 text: modelData
                 color: "#d7dee8"
-                font.pixelSize: 12
+                font.pixelSize: 13
                 width: listPanel.width - 30
+                height: 24
                 elide: Text.ElideRight
                 MouseArea {
                     anchors.fill: parent
@@ -229,10 +293,10 @@ Window {
     // —— 收藏列表 ——
     Rectangle {
         id: favPanel
-        anchors.top: listPanel.bottom
-        anchors.right: parent.right
-        anchors.margins: 16
-        anchors.topMargin: 12
+        anchors.top: statusPanel.bottom
+        anchors.left: listPanel.right
+        anchors.bottom: parent.bottom
+        anchors.margins: 12
         width: 430
         height: 250
         color: root.panel
@@ -258,8 +322,9 @@ Window {
             delegate: Text {
                 text: modelData
                 color: "#d7dee8"
-                font.pixelSize: 12
+                font.pixelSize: 13
                 width: favPanel.width - 30
+                height: 24
                 elide: Text.ElideRight
             }
         }

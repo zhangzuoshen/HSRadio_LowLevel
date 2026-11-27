@@ -21,6 +21,7 @@ class RadioProxy : public HSMWatcher
     Q_PROPERTY(bool        userMuted            READ userMuted            NOTIFY playStateChanged)
     Q_PROPERTY(bool        hardwareMuted        READ hardwareMuted        NOTIFY playStateChanged)
     Q_PROPERTY(bool        searching            READ searching            NOTIFY searchingChanged)
+    Q_PROPERTY(int         seekProgressKHz      READ seekProgressKHz      NOTIFY seekProgressChanged)
     Q_PROPERTY(bool        stepRepeating        READ stepRepeating        NOTIFY searchingChanged)
     Q_PROPERTY(bool        signalRefreshEnabled READ signalRefreshEnabled NOTIFY playStateChanged)
     Q_PROPERTY(int         rssi                 READ rssi                 NOTIFY signalChanged)
@@ -54,6 +55,7 @@ public:
     bool        userMuted(void) const;
     bool        hardwareMuted(void) const;
     bool        searching(void) const;
+    int         seekProgressKHz(void) const;
     bool        stepRepeating(void) const;
     bool        signalRefreshEnabled(void) const;
     int         rssi(void) const;
@@ -79,6 +81,7 @@ public:
     Q_INVOKABLE void setMute(bool muted);
     Q_INVOKABLE void refreshSignal(void);
     Q_INVOKABLE void seek(bool upward, const QString &mode);
+    Q_INVOKABLE void seekCancelAfter(bool upward, const QString &mode, int afterMs);
     Q_INVOKABLE void stopSeek(void);
     Q_INVOKABLE void startStepRepeat(bool upward);
     Q_INVOKABLE void stopStepRepeat(void);
@@ -96,6 +99,7 @@ signals:
     void freqKHzChanged(void);
     void playStateChanged(void);
     void searchingChanged(void);
+    void seekProgressChanged(void);
     void signalChanged(void);
     void stationsChanged(void);
     void favoritesChanged(void);
@@ -116,6 +120,7 @@ private:
     bool m_userMuted = false;
     bool m_hardwareMuted = true;   // 开机强制静音
     bool m_searching = false;
+    int  m_seekProgressKHz = 0;
     bool m_stepRepeating = false;
     bool m_signalRefreshEnabled = false;
     int  m_rssi = 0;
