@@ -97,7 +97,11 @@ QVector<int> RadioProxy::listenedGroups(void)
 void RadioProxy::onLoaded(void)
 {
     HSRADIO_LOG_INFO(hsradioCoreUi).noquote() << "RadioProxy loaded; group=" << groupID();
-    sendRequest(HSRadioMsg::requireReady);
+    // DBus 连接由框架线程异步建立，onLoaded 里立即发会丢首包；
+    // 延迟后发 requireReady，触发 Core 回 updateReady + 全量状态/列表同步。
+    QTimer::singleShot(500, this, [this]() {
+        sendRequest(HSRadioMsg::requireReady);
+    });
 }
 
 void RadioProxy::onMessage(int msg, const QJsonValue &value)
@@ -132,6 +136,17 @@ void RadioProxy::setStatus(const QString &text)
         return;
     m_status = text;
     emit statusChanged();
+}
+
+void RadioProxy::setCurrentBand(const QString &band)
+{
+    if (m_band == band)
+        return;
+    m_band = band;
+    emit bandChanged();
+    // QML 的 stations/favorites getter 按 m_band 取值，切波段后需强制刷新绑定。
+    emit stationsChanged();
+    emit favoritesChanged();
 }
 
 QStringList RadioProxy::stationLines(const QJsonValue &arrayValue)
@@ -173,7 +188,7 @@ void RadioProxy::handleMessage(int msg, const QJsonValue &value)
     }
     case HSRadioMsg::updateState: {
         const QString band = obj.value(QStringLiteral("band")).toString(QStringLiteral("FM"));
-        if (m_band != band) { m_band = band; emit bandChanged(); }
+        setCurrentBand(band);
         const int freq = obj.value(QStringLiteral("freqKHz")).toInt();
         if (m_freqKHz != freq) { m_freqKHz = freq; emit freqKHzChanged(); }
         const bool searching = obj.value(QStringLiteral("searching")).toBool(false);
@@ -198,8 +213,7 @@ void RadioProxy::handleMessage(int msg, const QJsonValue &value)
         break;
     }
     case HSRadioMsg::updateBand: {
-        const QString band = obj.value(QStringLiteral("band")).toString(QStringLiteral("FM"));
-        if (m_band != band) { m_band = band; emit bandChanged(); }
+        setCurrentBand(obj.value(QStringLiteral("band")).toString(QStringLiteral("FM")));
         break;
     }
     case HSRadioMsg::updateFreq: {
@@ -230,13 +244,28 @@ void RadioProxy::handleMessage(int msg, const QJsonValue &value)
         break;
     }
     case HSRadioMsg::updateStationList: {
-        m_stations = stationLines(obj.value(QStringLiteral("stations")));
-        emit stationsChanged();
+        // Core 会推 FM/AM 两份；按消息里的 band 落到对应缓存，避免互相覆盖。
+        const QString listBand = obj.value(QStringLiteral("band")).toString(m_band);
+        const QStringList lines = stationLines(obj.value(QStringLiteral("stations")));
+        if (listBand == QStringLiteral("AM")) {
+            m_stationsAM = lines;
+            if (m_band == QStringLiteral("AM")) emit stationsChanged();
+        } else {
+            m_stationsFM = lines;
+            if (m_band != QStringLiteral("AM")) emit stationsChanged();
+        }
         break;
     }
     case HSRadioMsg::updateFavorites: {
-        m_favorites = stationLines(obj.value(QStringLiteral("favorites")));
-        emit favoritesChanged();
+        const QString listBand = obj.value(QStringLiteral("band")).toString(m_band);
+        const QStringList lines = stationLines(obj.value(QStringLiteral("favorites")));
+        if (listBand == QStringLiteral("AM")) {
+            m_favoritesAM = lines;
+            if (m_band == QStringLiteral("AM")) emit favoritesChanged();
+        } else {
+            m_favoritesFM = lines;
+            if (m_band != QStringLiteral("AM")) emit favoritesChanged();
+        }
         break;
     }
     case HSRadioMsg::updateConfig: {
@@ -308,8 +337,14 @@ int RadioProxy::wam(void) const { return m_wam; }
 int RadioProxy::offset(void) const { return m_offset; }
 int RadioProxy::modulation(void) const { return m_modulation; }
 bool RadioProxy::stereo(void) const { return m_stereo; }
-QStringList RadioProxy::stations(void) const { return m_stations; }
-QStringList RadioProxy::favorites(void) const { return m_favorites; }
+QStringList RadioProxy::stations(void) const
+{
+    return m_band == QStringLiteral("AM") ? m_stationsAM : m_stationsFM;
+}
+QStringList RadioProxy::favorites(void) const
+{
+    return m_band == QStringLiteral("AM") ? m_favoritesAM : m_favoritesFM;
+}
 QString RadioProxy::region(void) const { return m_region; }
 QString RadioProxy::status(void) const { return m_status; }
 

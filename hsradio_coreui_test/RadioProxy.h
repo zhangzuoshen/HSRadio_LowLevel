@@ -9,7 +9,7 @@
 
 // UI 端消息代理：只通过平台消息框架收发 Group::Radio 上的 HSRadioMsg 消息，
 // 不持有任何服务端实现。按参考 RadioProxy 的形态暴露 Q_PROPERTY / Q_INVOKABLE，
-// 用 setContextProperty("radio", &proxy) 即可被 QML 直接访问。
+// 用 setContextProperty("Radio", &proxy) 即可被 QML 直接访问。
 class RadioProxy : public HSMWatcher
 {
     Q_OBJECT
@@ -110,6 +110,7 @@ private:
     void sendRequest(int msg, const QJsonObject &args = QJsonObject());
     void handleMessage(int msg, const QJsonValue &value);
     void setStatus(const QString &text);
+    void setCurrentBand(const QString &band);
     static QStringList stationLines(const QJsonValue &arrayValue);
 
     quint64 m_nextReqId = 0;
@@ -129,8 +130,11 @@ private:
     int  m_offset = 0;
     int  m_modulation = 0;
     bool m_stereo = false;
-    QStringList m_stations;
-    QStringList m_favorites;
+    // Core 会同时推送 FM/AM 两个频段的列表；分别保存，按当前波段对外呈现。
+    QStringList m_stationsFM;
+    QStringList m_stationsAM;
+    QStringList m_favoritesFM;
+    QStringList m_favoritesAM;
     QString m_region;
     QString m_status;
 };

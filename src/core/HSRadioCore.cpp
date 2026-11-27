@@ -392,6 +392,17 @@ void HSRadioCore::dispatch(int msg, const QJsonValue &value)
     if (msg == requireReady) {
         const bool ok = p_->manager && p_->manager->isInitialized();
         send(updateReady, QJsonObject{{"module", QStringLiteral("HSRadioCore")}, {"ok", ok}});
+        if (ok) {
+            // 客户端（如 HMI/UI）通常在 Core 之后才接入，启动时的广播已错过。
+            // 握手成功后补发一次全量状态与列表，让新客户端开箱即有播放信息与列表。
+            publishState();
+            publishPlayState();
+            publishConfig();
+            publishStationList(Band::FM);
+            publishStationList(Band::AM);
+            publishFavorites(Band::FM);
+            publishFavorites(Band::AM);
+        }
         return;
     }
 

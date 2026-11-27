@@ -46,7 +46,7 @@ Window {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.margins: 14
-            text: "频率: " + (radio.freqKHz > 0 ? root.fmtFreq(radio.freqKHz, radio.band) : "--")
+            text: "频率: " + (Radio.freqKHz > 0 ? root.fmtFreq(Radio.freqKHz, Radio.band) : "--")
             color: "#ffffff"
             font.pixelSize: 26
         }
@@ -56,12 +56,12 @@ Window {
             anchors.left: parent.left
             anchors.leftMargin: 14
             anchors.topMargin: 8
-            text: "Core=" + (radio.ready ? "ready" : "offline")
-                  + "   波段=" + radio.band
-                  + "   播放=" + (radio.playing ? "on" : "off")
-                  + "   静音=" + (radio.hardwareMuted ? "on" : "off")
-                  + "   搜台=" + (radio.searching ? ("yes @" + radio.seekProgressKHz + " kHz") : "no")
-                  + "   连调=" + (radio.stepRepeating ? "yes" : "no")
+            text: "Core=" + (Radio.ready ? "ready" : "offline")
+                  + "   波段=" + Radio.band
+                  + "   播放=" + (Radio.playing ? "on" : "off")
+                  + "   静音=" + (Radio.hardwareMuted ? "on" : "off")
+                  + "   搜台=" + (Radio.searching ? ("yes @" + Radio.seekProgressKHz + " kHz") : "no")
+                  + "   连调=" + (Radio.stepRepeating ? "yes" : "no")
             color: "#c8d0da"
             font.pixelSize: 14
         }
@@ -71,9 +71,9 @@ Window {
             anchors.left: parent.left
             anchors.leftMargin: 14
             anchors.topMargin: 6
-            text: "RSSI=" + radio.rssi + "  USN=" + radio.usn + "  WAM=" + radio.wam
-                  + "  OFFSET=" + radio.offset + "  MOD=" + radio.modulation
-                  + "  STEREO=" + (radio.stereo ? "yes" : "no")
+            text: "RSSI=" + Radio.rssi + "  USN=" + Radio.usn + "  WAM=" + Radio.wam
+                  + "  OFFSET=" + Radio.offset + "  MOD=" + Radio.modulation
+                  + "  STEREO=" + (Radio.stereo ? "yes" : "no")
             color: "#90a4ae"
             font.pixelSize: 13
         }
@@ -83,7 +83,7 @@ Window {
             anchors.left: parent.left
             anchors.leftMargin: 14
             anchors.bottomMargin: 10
-            text: "状态: " + radio.status
+            text: "状态: " + Radio.status
             color: root.accent
             font.pixelSize: 13
         }
@@ -108,35 +108,35 @@ Window {
             columns: 4
             spacing: 8
 
-            Button { text: "Play";    onClicked: radio.play() }
-            Button { text: "Stop";    onClicked: radio.stop() }
-            Button { text: "FM";      onClicked: radio.setBand("FM") }
-            Button { text: "AM";      onClicked: radio.setBand("AM") }
+            Button { text: "Play";    onClicked: Radio.play() }
+            Button { text: "Stop";    onClicked: Radio.stop() }
+            Button { text: "FM";      onClicked: Radio.setBand("FM") }
+            Button { text: "AM";      onClicked: Radio.setBand("AM") }
 
-            Button { text: "Tune +";  onClicked: radio.tuneUp() }
-            Button { text: "Tune -";  onClicked: radio.tuneDown() }
-            Button { text: "Mute";    onClicked: radio.setMute(true) }
-            Button { text: "Unmute";  onClicked: radio.setMute(false) }
+            Button { text: "Tune +";  onClicked: Radio.tuneUp() }
+            Button { text: "Tune -";  onClicked: Radio.tuneDown() }
+            Button { text: "Mute";    onClicked: Radio.setMute(true) }
+            Button { text: "Unmute";  onClicked: Radio.setMute(false) }
 
-            Button { text: "Full +";  onClicked: radio.seek(true, "full") }
-            Button { text: "Full -";  onClicked: radio.seek(false, "full") }
-            Button { text: "Next +";  onClicked: radio.seek(true, "next") }
-            Button { text: "Next -";  onClicked: radio.seek(false, "next") }
+            Button { text: "Full +";  onClicked: Radio.seek(true, "full") }
+            Button { text: "Full -";  onClicked: Radio.seek(false, "full") }
+            Button { text: "Next +";  onClicked: Radio.seek(true, "next") }
+            Button { text: "Next -";  onClicked: Radio.seek(false, "next") }
 
-            Button { text: "Cancel";    onClicked: radio.stopSeek() }
-            Button { text: "Cancel300"; onClicked: radio.seekCancelAfter(true, "next", 300) }
-            Button { text: "CancelF300";onClicked: radio.seekCancelAfter(true, "full", 300) }
-            Button { text: "Refresh";   onClicked: radio.refreshSignal() }
+            Button { text: "Cancel";    onClicked: Radio.stopSeek() }
+            Button { text: "Cancel300"; onClicked: Radio.seekCancelAfter(true, "next", 300) }
+            Button { text: "CancelF300";onClicked: Radio.seekCancelAfter(true, "full", 300) }
+            Button { text: "Refresh";   onClicked: Radio.refreshSignal() }
 
-            Button { text: "Step +";  onPressed: radio.startStepRepeat(true);  onReleased: radio.stopStepRepeat() }
-            Button { text: "Step -";  onPressed: radio.startStepRepeat(false); onReleased: radio.stopStepRepeat() }
-            Button { text: "Restore"; onClicked: radio.restore() }
-            Button { text: "Reset";   onClicked: radio.factoryReset() }
+            Button { text: "Step +";  onPressed: Radio.startStepRepeat(true);  onReleased: Radio.stopStepRepeat() }
+            Button { text: "Step -";  onPressed: Radio.startStepRepeat(false); onReleased: Radio.stopStepRepeat() }
+            Button { text: "Restore"; onClicked: Radio.restore() }
+            Button { text: "Reset";   onClicked: Radio.factoryReset() }
 
-            Button { text: "AddFav";  onClicked: radio.addFavorite(radio.freqKHz > 0 ? radio.freqKHz : 94900, "UI") }
-            Button { text: "DelFav";  onClicked: radio.removeFavorite(radio.band + "-" + (radio.freqKHz > 0 ? radio.freqKHz : 94900)) }
-            Button { text: "Clear";   onClicked: radio.clearStations(radio.band) }
-            Button { text: "Quit";    onClicked: radio.quit() }
+            Button { text: "AddFav";  onClicked: Radio.addFavorite(Radio.freqKHz > 0 ? Radio.freqKHz : 94900, "UI") }
+            Button { text: "DelFav";  onClicked: Radio.removeFavorite(Radio.band + "-" + (Radio.freqKHz > 0 ? Radio.freqKHz : 94900)) }
+            Button { text: "Clear";   onClicked: Radio.clearStations(Radio.band) }
+            Button { text: "Quit";    onClicked: Radio.quit() }
         }
     }
 
@@ -192,7 +192,7 @@ Window {
                 onClicked: {
                     var f = parseInt(freqInput.text, 10)
                     if (!isNaN(f) && f > 0)
-                        radio.setFrequency(f)
+                        Radio.setFrequency(f)
                 }
             }
             Button {
@@ -257,7 +257,7 @@ Window {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.margins: 12
-            text: "电台列表 (" + radio.band + ")"
+            text: "电台列表 (" + Radio.band + ")"
             color: root.accent
             font.pixelSize: 15
         }
@@ -268,7 +268,7 @@ Window {
             anchors.bottom: parent.bottom
             anchors.margins: 12
             clip: true
-            model: radio.stations
+            model: Radio.stations
             delegate: Text {
                 text: modelData
                 color: "#d7dee8"
@@ -282,7 +282,7 @@ Window {
                         var parts = modelData.split("  ")
                         if (parts.length >= 2) {
                             var f = parseInt(parts[1], 10)
-                            if (!isNaN(f)) radio.setFrequency(f)
+                            if (!isNaN(f)) Radio.setFrequency(f)
                         }
                     }
                 }
@@ -318,7 +318,7 @@ Window {
             anchors.bottom: parent.bottom
             anchors.margins: 12
             clip: true
-            model: radio.favorites
+            model: Radio.favorites
             delegate: Text {
                 text: modelData
                 color: "#d7dee8"
