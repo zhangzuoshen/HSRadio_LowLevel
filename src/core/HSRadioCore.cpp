@@ -319,6 +319,7 @@ void HSRadioCore::connectManagerSignals(void)
             {"requestId", jsonId(id)},
             {"upward", upward},
         });
+        publishState();   // 上报 searching=true
     });
     connect(m, &HSRadioManager::seekProgress, this, [this](quint64 id, int frequencyKHz) {
         send(updateSeekProgress, QJsonObject{
@@ -333,6 +334,8 @@ void HSRadioCore::connectManagerSignals(void)
             {"freqKHz", f},
             {"found", found},
         });
+        // Manager 在 emit 前已把 m_searching 置 false，这里上报 searching=false。
+        publishState();
     });
     connect(m, &HSRadioManager::restoreFinished, this,
             [this](quint64 id, ErrorCode code, Band band, int frequencyKHz) {
@@ -483,12 +486,15 @@ void HSRadioCore::dispatch(int msg, const QJsonValue &value)
     case requireStepRepeatStart: {
         const bool up = args.value(QStringLiteral("up")).toBool(true);
         const int intervalMs = args.value(QStringLiteral("intervalMs")).toInt(150);
-        accept(reqId, msg, p_->manager->startStepRepeat(up, intervalMs));
+        const RequestId id = p_->manager->startStepRepeat(up, intervalMs);
+        accept(reqId, msg, id);
+        if (id) publishState();   // 上报 stepRepeating=true
         break;
     }
     case requireStepRepeatStop:
         p_->manager->stopStepRepeat();
         sendResult(reqId, msg, Result::success());
+        publishState();           // 上报 stepRepeating=false（松开后 UI 立即收到）
         break;
 
     case requireSeek: {
